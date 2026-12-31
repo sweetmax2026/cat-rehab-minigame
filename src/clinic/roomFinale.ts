@@ -1,9 +1,8 @@
-import type { ClinicRoomContext, ClinicRoomModule } from './roomTypes';
+import type { CatPose, ClinicRoomContext, ClinicRoomModule } from './roomTypes';
+import { getBreedPoseUrl } from './roomTypes';
 
 type Choice = 'sign' | 'refuse' | '';
 
-const BELLY = './cats/poses/white-belly.png';
-const PAW = './cats/poses/white-paw.png';
 const INST_WATCH = './cats/instructor/instructor-watch.png';
 const ASIDE_FRONT = '总教官：签完这份戒断声明，你就彻底自由了。真的。';
 const ASIDE_BACK = '总教官：不装了，其实猫咖是我开的。进来坐，第一口免费。';
@@ -319,7 +318,12 @@ export const roomFinale: ClinicRoomModule = {
   id: 'finale',
   title: '毕业证 3D 翻牌',
   mount(ctx: ClinicRoomContext) {
-    preload([BELLY, PAW, INST_WATCH]);
+    const poseUrl = (p: CatPose): string =>
+      ctx.poseUrl ? ctx.poseUrl(p) : getBreedPoseUrl(ctx.catBreed ?? 'white', p);
+    const catName = ctx.catName ?? '糯米';
+    const bellySrc = poseUrl('belly');
+    const pawSrc = poseUrl('paw');
+    preload([bellySrc, pawSrc, INST_WATCH, poseUrl('idle')]);
 
     const style = document.createElement('style');
     style.textContent = STYLE;
@@ -462,7 +466,7 @@ export const roomFinale: ClinicRoomModule = {
         back.className = 'rf-face rf-back rf-back-sign';
         back.innerHTML = `
           <h2>喵星猫咖 · 终身黑卡</h2>
-          <img class="rf-cat" src="${BELLY}" alt="白猫翻肚皮" draggable="false">
+          <img class="rf-cat" src="${bellySrc}" alt="${catName}翻肚皮" draggable="false">
           ${signDataUrl ? `<img class="rf-sign-thumb" src="${signDataUrl}" alt="签名缩略">` : ''}
           <p class="rf-gold">NO. CM-1104 · 终身免费撸猫 · 永不打烊</p>
         `;
@@ -470,7 +474,7 @@ export const roomFinale: ClinicRoomModule = {
         back.className = 'rf-face rf-back rf-back-refuse';
         back.innerHTML = `
           <h2>戒猫所 → 24H 营业猫咖</h2>
-          <img class="rf-cat" src="${PAW}" alt="白猫举爪" draggable="false">
+          <img class="rf-cat" src="${pawSrc}" alt="${catName}举爪" draggable="false">
           <div class="rf-open">营业中</div>
           <p class="rf-refuse-line">拒签有效！本院连夜转型猫咖，请直接入座！</p>
         `;

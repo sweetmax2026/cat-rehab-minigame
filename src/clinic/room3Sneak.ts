@@ -1,14 +1,10 @@
-import type { ClinicRoomContext, ClinicRoomModule } from './roomTypes';
+import type { CatPose, ClinicRoomContext, ClinicRoomModule } from './roomTypes';
+import { getBreedPoseUrl } from './roomTypes';
 
 type InstructorState = 'away' | 'warning' | 'watching';
-type CatPose = 'peek' | 'sniff' | 'paw' | 'belly';
+type RoomPose = 'peek' | 'paw' | 'squish' | 'sniff' | 'belly';
 
-const POSE_URL: Record<CatPose, string> = {
-  peek: './cats/poses/white-peek.png',
-  sniff: './cats/poses/white-sniff.png',
-  paw: './cats/poses/white-paw.png',
-  belly: './cats/poses/white-belly.png',
-};
+const ROOM_POSES: RoomPose[] = ['peek', 'paw', 'squish', 'sniff', 'belly'];
 
 const INST_URL: Record<InstructorState, string> = {
   away: './cats/instructor/instructor-away.png',
@@ -16,21 +12,21 @@ const INST_URL: Record<InstructorState, string> = {
   watching: './cats/instructor/instructor-watch.png',
 };
 
-const AWAY_MS = 2800;
-const WARNING_MS = 1150;
-const WATCHING_MS = 1600;
-const SNIFF_FULL_MS = 3000;
+const ROUND_HOLD_MS = 2400;
 const CATCH_GRACE_MS = 220;
-const CATCH_PENALTY = 0.12;
+const CATCH_PENALTY = 0.18;
 const CATCH_COOLDOWN_MS = 700;
+const TOTAL_ROUNDS = 3;
+const CATCH_LINES = ['书都拿倒了，满脸都是猫毛！', '我就知道你在吸！', '再抓一次直接记大过！'];
 const SNIFF_LINES = ['真香…', '趁他喝茶再吸一口…', '太阳味…'];
+const ROUND_HINT = ['第 1 回合 · 轻闻解馋', '第 2 回合 · 偷偷揉脸', '第 3 回合 · 埋头狂吸续命'];
 
 const STYLE = `
 .r3-root {
   position: absolute;
   inset: 0;
   display: grid;
-  grid-template-rows: calc(var(--safe-t, 0px) + 46px) minmax(162px, 24%) minmax(0, 1fr) minmax(78px, 18%);
+  grid-template-rows: calc(var(--safe-t, 0px) + 46px) 185px minmax(0, 1fr) minmax(78px, 18%);
   background: #f6efe0;
   color: #5a4b3d;
   font-family: var(--font-ui, "PingFang SC", sans-serif);
@@ -41,9 +37,9 @@ const STYLE = `
 }
 .r3-root * { box-sizing: border-box; }
 .r3-top {
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
   align-items: center;
-  justify-content: space-between;
   padding: var(--safe-t, 0px) 14px 0 16px;
   z-index: 4;
 }
@@ -64,57 +60,69 @@ const STYLE = `
 }
 .r3-dot.is-done { border-color: #c93b2b; background: #c93b2b; }
 .r3-dot.is-now { border-color: #e7849a; background: #e7849a; }
-.r3-mute { display: flex; align-items: center; min-width: 36px; justify-content: flex-end; }
+.r3-stars {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  color: #c93b2b;
+  font-size: 15px;
+  letter-spacing: 0.04em;
+}
+.r3-stars span { opacity: 1; transition: opacity 0.2s, transform 0.2s; }
+.r3-stars span.is-lost { opacity: 0.22; transform: scale(0.86); }
+.r3-mute { display: flex; align-items: center; justify-content: flex-end; min-width: 36px; }
 .r3-window {
   position: relative;
-  margin: 2px 18px 0;
+  margin: 2px 16px 0;
   min-height: 0;
+  overflow: visible;
 }
 .r3-glass {
   position: absolute;
   inset: 0;
   z-index: 1;
-  border: 1.2px solid rgba(150, 168, 142, 0.38);
+  border: 1.1px solid rgba(150, 168, 142, 0.28);
   border-radius: 10px 10px 4px 4px;
   background:
-    linear-gradient(180deg, rgba(214, 226, 210, 0.38), rgba(186, 204, 188, 0.18) 55%, rgba(168, 188, 170, 0.12));
-  box-shadow: inset 0 0 0 1px rgba(255, 252, 243, 0.28);
+    linear-gradient(180deg, rgba(214, 226, 210, 0.34), rgba(186, 204, 188, 0.16) 55%, rgba(168, 188, 170, 0.1));
+  box-shadow: inset 0 0 0 1px rgba(255, 252, 243, 0.22);
   overflow: hidden;
 }
 .r3-glass::before {
   content: '';
   position: absolute;
-  left: 10%;
-  right: 10%;
-  top: 18%;
+  left: 12%;
+  right: 12%;
+  top: 16%;
   height: 1px;
-  background: rgba(150, 168, 142, 0.12);
+  background: rgba(150, 168, 142, 0.08);
 }
 .r3-glass::after {
   content: '';
   position: absolute;
   top: 10%;
-  bottom: 12%;
+  bottom: 14%;
   left: 50%;
   width: 1px;
-  background: rgba(150, 168, 142, 0.1);
+  background: rgba(150, 168, 142, 0.07);
 }
 .r3-sill {
   position: absolute;
   left: -4px;
   right: -4px;
-  bottom: -5px;
+  bottom: -4px;
   height: 8px;
   border-radius: 2px;
   background: rgba(196, 176, 142, 0.42);
-  z-index: 4;
+  z-index: 2;
 }
 .r3-instructor {
   position: absolute;
-  left: 40%;
-  bottom: 0;
-  width: 148px;
-  height: 148px;
+  left: 42%;
+  bottom: 2px;
+  width: 172px;
+  height: 172px;
   transform: translateX(-50%);
   pointer-events: none;
   z-index: 3;
@@ -125,7 +133,7 @@ const STYLE = `
   width: 100%;
   height: 100%;
   object-fit: contain;
-  object-position: 50% 100%;
+  object-position: bottom center;
   opacity: 0;
   -webkit-user-drag: none;
   transform-origin: 50% 100%;
@@ -138,23 +146,20 @@ const STYLE = `
   opacity: 1;
   animation: r3WarnPop 0.34s cubic-bezier(0.2, 1.45, 0.4, 1);
 }
-.r3-root[data-inst="watching"] .r3-inst-watch {
-  opacity: 1;
-  transform: scale(1.06);
-}
+.r3-root[data-inst="watching"] .r3-inst-watch { opacity: 1; }
 @keyframes r3Bob {
   0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-5px); }
+  50% { transform: translateY(-4px); }
 }
 @keyframes r3WarnPop {
   0% { transform: translateY(4px) rotate(-2deg) scale(0.96); }
-  55% { transform: translateY(-3px) rotate(1.4deg) scale(1.04); }
+  55% { transform: translateY(-3px) rotate(1.4deg) scale(1.03); }
   100% { transform: translateY(0) rotate(0) scale(1); }
 }
 .r3-note {
   position: absolute;
-  left: 54%;
-  top: 10px;
+  left: 58%;
+  top: 8px;
   color: #c4a06a;
   font: 700 15px/1 var(--font-hand, serif);
   opacity: 0;
@@ -172,11 +177,11 @@ const STYLE = `
 .r3-status {
   position: absolute;
   right: 8px;
-  bottom: 8px;
+  bottom: 10px;
   display: flex;
   align-items: center;
   gap: 5px;
-  z-index: 3;
+  z-index: 5;
   font: 600 11px/1 var(--font-hand, serif);
   color: #8a9a7c;
   pointer-events: none;
@@ -203,7 +208,7 @@ const STYLE = `
   font: 700 12px/1.3 var(--font-hand, serif);
   opacity: 0;
   pointer-events: none;
-  z-index: 5;
+  z-index: 6;
   white-space: nowrap;
   transition: opacity 0.25s, transform 0.25s;
 }
@@ -397,11 +402,15 @@ const STYLE = `
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   width: 100%;
   transition: opacity 0.3s;
 }
 .r3-root.is-done .r3-play { opacity: 0; pointer-events: none; height: 0; overflow: hidden; }
+.r3-round {
+  font: 600 12px/1 var(--font-hand, serif);
+  color: #b49a78;
+}
 .r3-hintline {
   font: 600 14px/1.3 var(--font-hand, serif);
   color: #8a6a48;
@@ -461,11 +470,21 @@ function clamp01(v: number): number {
   return Math.min(1, Math.max(0, v));
 }
 
+function holdPose(round: number): RoomPose {
+  if (round === 1) return 'paw';
+  if (round === 2) return 'squish';
+  return 'sniff';
+}
+
 export const room3Sneak: ClinicRoomModule = {
   id: 'room3',
-  title: '趁教官转头偷吸',
+  title: '19:00 晚自习 3 回合偷吸',
   mount(ctx: ClinicRoomContext) {
-    preload([...Object.values(POSE_URL), ...Object.values(INST_URL)]);
+    const poseUrl = (p: CatPose): string =>
+      ctx.poseUrl ? ctx.poseUrl(p) : getBreedPoseUrl(ctx.catBreed ?? 'white', p);
+    const catName = ctx.catName ?? '糯米';
+    const poseSrc = Object.fromEntries(ROOM_POSES.map((p) => [p, poseUrl(p)])) as Record<RoomPose, string>;
+    preload([...Object.values(poseSrc), ...Object.values(INST_URL), poseUrl('idle')]);
 
     const style = document.createElement('style');
     style.textContent = STYLE;
@@ -476,11 +495,14 @@ export const room3Sneak: ClinicRoomModule = {
     root.dataset.inst = 'away';
     root.innerHTML = `
       <header class="r3-top">
-        <div class="r3-dots" aria-label="3/3 自习室">
+        <div class="r3-dots" aria-label="3/3 晚自习">
           <span class="r3-dot is-done"></span>
           <span class="r3-dot is-done"></span>
           <span class="r3-dot is-now"></span>
-          <span>3/3 自习室</span>
+          <span>3/3 晚自习</span>
+        </div>
+        <div class="r3-stars" data-testid="r3-stars" aria-label="教官容忍度">
+          <span>★</span><span>★</span><span>★</span>
         </div>
         <div class="r3-mute" data-r3-mute></div>
       </header>
@@ -505,27 +527,29 @@ export const room3Sneak: ClinicRoomModule = {
           <i class="r3-book-line" style="top:74%"></i>
         </div>
         <div class="r3-cat">
-          <img data-pose="peek" src="${POSE_URL.peek}" alt="白猫探头" draggable="false">
-          <img data-pose="sniff" src="${POSE_URL.sniff}" alt="白猫偷吸" draggable="false">
-          <img data-pose="paw" src="${POSE_URL.paw}" alt="白猫装无辜" draggable="false">
-          <img data-pose="belly" src="${POSE_URL.belly}" alt="白猫躺平" draggable="false">
+          <img data-pose="peek" src="${poseSrc.peek}" alt="${catName}探头" draggable="false">
+          <img data-pose="paw" src="${poseSrc.paw}" alt="${catName}举爪" draggable="false">
+          <img data-pose="squish" src="${poseSrc.squish}" alt="${catName}被揉脸" draggable="false">
+          <img data-pose="sniff" src="${poseSrc.sniff}" alt="${catName}偷吸" draggable="false">
+          <img data-pose="belly" src="${poseSrc.belly}" alt="${catName}躺平" draggable="false">
         </div>
         <div class="r3-sniff-zone" data-testid="r3-sniff-zone"></div>
         <div class="r3-hint" data-r3-hint>
           <div class="r3-hint-ring"></div>
-          <div class="r3-hint-txt">教官背身时，按住小猫偷吸</div>
+          <div class="r3-hint-txt">教官背身时，按住${catName}偷吸</div>
         </div>
         <div class="r3-fx" data-r3-fx></div>
         <div class="r3-stamp" data-r3-stamp></div>
       </section>
       <footer class="r3-bottom">
         <div class="r3-play">
-          <div class="r3-hintline" data-r3-line>按住白猫偷吸一口</div>
+          <div class="r3-round" data-r3-round>${ROUND_HINT[0]}</div>
+          <div class="r3-hintline" data-r3-line>按住${catName}偷吸一口</div>
           <div class="r3-bar"><i data-r3-bar></i></div>
         </div>
         <div class="r3-done">
           <p class="r3-advice" data-r3-advice></p>
-          <button type="button" class="r3-next" data-testid="r3-next-btn">去领毕业证 →</button>
+          <button type="button" class="r3-next" data-testid="r3-next-btn">去结业窗口 →</button>
         </div>
       </footer>
     `;
@@ -537,19 +561,32 @@ export const room3Sneak: ClinicRoomModule = {
     const hint = root.querySelector('[data-r3-hint]') as HTMLElement;
     const statusEl = root.querySelector('[data-r3-status]') as HTMLElement;
     const lineEl = root.querySelector('[data-r3-line]') as HTMLElement;
+    const roundEl = root.querySelector('[data-r3-round]') as HTMLElement;
     const barEl = root.querySelector('[data-r3-bar]') as HTMLElement;
     const fx = root.querySelector('[data-r3-fx]') as HTMLElement;
     const toast = root.querySelector('[data-r3-toast]') as HTMLElement;
     const stamp = root.querySelector('[data-r3-stamp]') as HTMLElement;
     const advice = root.querySelector('[data-r3-advice]') as HTMLElement;
     const nextBtn = root.querySelector('[data-testid="r3-next-btn"]') as HTMLButtonElement;
+    const starEls = Array.from(root.querySelectorAll<HTMLElement>('.r3-stars span'));
     const poseImgs = Array.from(root.querySelectorAll<HTMLImageElement>('.r3-cat img'));
 
+    for (const img of poseImgs) {
+      img.addEventListener('error', () => {
+        const pose = (img.dataset.pose ?? 'peek') as RoomPose;
+        const fallback = pose === 'peek' ? poseSrc.paw : poseUrl('idle');
+        if (img.src.indexOf(fallback) === -1) img.src = fallback;
+      });
+    }
+
     let instructorState: InstructorState = 'away';
-    let progress = 0;
+    let round = 1;
+    let roundProgress = 0;
     let sniffing = false;
     let caughtCount = 0;
+    let starsLeft = 3;
     let done = false;
+    let caughtOut = false;
     let cooldownUntil = 0;
     let watchStartedAt = 0;
     let holding = false;
@@ -560,6 +597,7 @@ export const room3Sneak: ClinicRoomModule = {
     let fxTimer = 0;
     let toastTimer = 0;
     let catchLock = false;
+    let feintUsed = false;
     let alive = true;
     const timers = new Set<number>();
 
@@ -572,15 +610,22 @@ export const room3Sneak: ClinicRoomModule = {
       return id;
     };
 
-    const setPose = (pose: CatPose): void => {
+    const setPose = (pose: RoomPose): void => {
       for (const img of poseImgs) img.classList.toggle('is-on', img.dataset.pose === pose);
+    };
+
+    const renderStars = (): void => {
+      starEls.forEach((el, i) => el.classList.toggle('is-lost', i >= starsLeft));
     };
 
     const report = (): void => {
       ctx.setRoomState({
         room: 'room3',
+        round,
+        totalRounds: TOTAL_ROUNDS,
+        starsLeft,
         instructorState,
-        progress: Math.round(progress * 100),
+        progress: Math.round(roundProgress * 100),
         sniffing,
         caughtCount,
         done,
@@ -592,33 +637,57 @@ export const room3Sneak: ClinicRoomModule = {
       root.dataset.inst = state;
       if (state === 'away') {
         statusEl.textContent = '教官背身中';
-        lineEl.textContent = done ? lineEl.textContent : '按住白猫偷吸一口';
+        if (!done) lineEl.textContent = `按住${catName}偷吸一口`;
       } else if (state === 'warning') {
         statusEl.textContent = '要回头了，快松手！';
-        lineEl.textContent = '快松手，假装看书！';
+        if (!done) lineEl.textContent = '快松手，假装看书！';
         ctx.audio.click();
       } else {
         statusEl.textContent = '教官盯着呢！';
-        lineEl.textContent = '快松手，假装看书！';
+        if (!done) lineEl.textContent = '快松手，假装看书！';
         watchStartedAt = performance.now();
       }
       report();
     };
 
-    const scheduleCycle = (): void => {
+    const cycleWait = (): number => {
+      if (instructorState === 'warning') return round === 3 ? 950 : round === 2 ? 1000 : 1100;
+      if (instructorState === 'watching') return round === 3 ? 1500 : 1400;
+      if (round === 3) return 1800 + Math.random() * 500;
+      if (round === 2) return 2400;
+      return 2600;
+    };
+
+    const scheduleCycle = (overrideMs?: number): void => {
       window.clearTimeout(cycleTimer);
       if (!alive || done) return;
-      const wait = instructorState === 'away' ? AWAY_MS : instructorState === 'warning' ? WARNING_MS : WATCHING_MS;
+      const feintNow =
+        instructorState === 'away' && (round === 2 || round === 3) && !feintUsed && Math.random() < 0.72;
+      if (feintNow) feintUsed = true;
+      const wait = overrideMs ?? (feintNow ? 1200 : cycleWait());
       cycleTimer = window.setTimeout(() => {
         if (!alive || done) return;
-        if (instructorState === 'away') setInstructor('warning');
-        else if (instructorState === 'warning') setInstructor('watching');
-        else setInstructor('away');
+        if (instructorState === 'away') {
+          setInstructor('warning');
+          if (feintNow) {
+            cycleTimer = window.setTimeout(() => {
+              if (!alive || done) return;
+              setInstructor('watching');
+              scheduleCycle(1300);
+            }, 900);
+            return;
+          }
+        } else if (instructorState === 'warning') {
+          setInstructor('watching');
+        } else {
+          setInstructor('away');
+        }
         scheduleCycle();
       }, wait);
     };
 
     const spawnFx = (): void => {
+      if (round < 3 && Math.random() < 0.45) return;
       const heart = document.createElement('span');
       heart.className = 'r3-heart';
       heart.textContent = '♥';
@@ -628,7 +697,7 @@ export const room3Sneak: ClinicRoomModule = {
       fx.append(heart);
       later(() => heart.remove(), 1800);
 
-      if (Math.random() < 0.55) {
+      if (round === 3 && Math.random() < 0.55) {
         const bubble = document.createElement('span');
         bubble.className = 'r3-bubble';
         bubble.textContent = SNIFF_LINES[Math.floor(Math.random() * SNIFF_LINES.length)]!;
@@ -647,32 +716,59 @@ export const room3Sneak: ClinicRoomModule = {
       fxTimer = 0;
     };
 
-    const finish = (): void => {
+    const settle = (out: boolean): void => {
       if (done) return;
       done = true;
+      caughtOut = out;
       holding = false;
       stopSniffVisual();
-      progress = 1;
-      barEl.style.width = '100%';
+      roundProgress = out ? roundProgress : 1;
+      barEl.style.width = `${Math.round(roundProgress * 100)}%`;
       root.classList.add('is-done');
       root.classList.remove('is-caught');
       setPose('belly');
       ctx.audio.winChime();
-      stamp.textContent = caughtCount === 0 ? '地下吸猫影帝' : '顶风作案';
-      stamp.classList.add('show');
-      advice.textContent =
-        caughtCount === 0
-          ? '在教官眼皮底下完成深吸，心理素质过硬，建议直接移交猫咖。'
-          : '被抓现行仍顶风续吸，本院已彻底丧失管教能力。';
-      ctx.onComplete({
-        summary: caughtCount === 0 ? '零失误偷吸 100%' : '顶风续吸 · 管教失效',
-        verdict:
+      if (out) {
+        stamp.textContent = '晚自习违纪单';
+        advice.textContent = '三颗容忍星全扣光仍不撒手，教官已彻底放弃管教。';
+        ctx.onComplete({
+          summary: '三次被抓 · 顶风作案',
+          verdict: '三颗容忍星全扣光仍不撒手，教官已彻底放弃管教。',
+          metrics: { caughtCount, starsLeft, round, caughtOut: 1 },
+        });
+      } else {
+        stamp.textContent = caughtCount === 0 ? '地下吸猫影帝' : '顶风吸猫大师';
+        advice.textContent =
           caughtCount === 0
-            ? '在教官眼皮底下完成深吸，心理素质过硬，建议直接移交猫咖。'
-            : '被抓现行仍顶风续吸，本院已彻底丧失管教能力。',
-        metrics: { caughtCount },
-      });
+            ? '三回合零失误吸满，演技堪比影帝，建议直接移交猫咖。'
+            : '被抓了几次还是把三管吸满，晚自习纪律已经名存实亡。';
+        ctx.onComplete({
+          summary: caughtCount === 0 ? '三回合零失误偷吸' : '顶风吸满三回合',
+          verdict:
+            caughtCount === 0
+              ? '三回合零失误吸满，演技堪比影帝，建议直接移交猫咖。'
+              : '被抓了几次还是把三管吸满，晚自习纪律已经名存实亡。',
+          metrics: { caughtCount, starsLeft, round: TOTAL_ROUNDS, caughtOut: 0 },
+        });
+      }
+      stamp.classList.add('show');
       window.clearTimeout(cycleTimer);
+      report();
+    };
+
+    const advanceRound = (): void => {
+      stopSniffVisual();
+      if (round >= TOTAL_ROUNDS) {
+        settle(false);
+        return;
+      }
+      round += 1;
+      roundProgress = 0;
+      feintUsed = false;
+      barEl.style.width = '0%';
+      roundEl.textContent = ROUND_HINT[round - 1]!;
+      setPose('peek');
+      ctx.audio.pop();
       report();
     };
 
@@ -681,23 +777,27 @@ export const room3Sneak: ClinicRoomModule = {
       catchLock = true;
       holding = false;
       stopSniffVisual();
-      progress = clamp01(progress - CATCH_PENALTY);
+      roundProgress = clamp01(roundProgress - CATCH_PENALTY);
       caughtCount += 1;
+      starsLeft = Math.max(0, starsLeft - 1);
       cooldownUntil = performance.now() + CATCH_COOLDOWN_MS;
       root.classList.add('is-caught');
       setPose('paw');
       ctx.audio.meow();
       ctx.juice.addTrauma(0.35);
+      toast.textContent = CATCH_LINES[Math.min(CATCH_LINES.length - 1, caughtCount - 1)]!;
       toast.classList.add('show');
       window.clearTimeout(toastTimer);
       toastTimer = window.setTimeout(() => toast.classList.remove('show'), 1600);
-      barEl.style.width = `${Math.round(progress * 100)}%`;
+      barEl.style.width = `${Math.round(roundProgress * 100)}%`;
+      renderStars();
       later(() => {
         catchLock = false;
         root.classList.remove('is-caught');
         if (!done && !sniffing) setPose('peek');
       }, CATCH_COOLDOWN_MS);
       report();
+      if (starsLeft <= 0) settle(true);
     };
 
     const beginSniff = (): void => {
@@ -710,8 +810,9 @@ export const room3Sneak: ClinicRoomModule = {
       sniffing = true;
       root.classList.add('is-sniffing');
       root.classList.remove('is-caught');
-      setPose('sniff');
-      ctx.audio.startPurrLoop(true);
+      setPose(holdPose(round));
+      if (round >= 3) ctx.audio.startPurrLoop(true);
+      else ctx.audio.startPurrLoop(false);
       if (!hintGone) {
         hintGone = true;
         hint.classList.add('is-gone');
@@ -740,12 +841,12 @@ export const room3Sneak: ClinicRoomModule = {
       const dt = lastTick ? Math.min(0.05, (ts - lastTick) / 1000) : 0;
       lastTick = ts;
       if (sniffing && !done) {
-        progress = clamp01(progress + (dt * 1000) / SNIFF_FULL_MS);
-        barEl.style.width = `${(progress * 100).toFixed(1)}%`;
+        roundProgress = clamp01(roundProgress + (dt * 1000) / ROUND_HOLD_MS);
+        barEl.style.width = `${(roundProgress * 100).toFixed(1)}%`;
         if (instructorState === 'watching' && ts - watchStartedAt > CATCH_GRACE_MS) {
           catchPlayer();
-        } else if (progress >= 1) {
-          finish();
+        } else if (roundProgress >= 1) {
+          advanceRound();
         } else {
           report();
         }
@@ -783,6 +884,7 @@ export const room3Sneak: ClinicRoomModule = {
       ctx.onNext();
     });
 
+    renderStars();
     setPose('peek');
     setInstructor('away');
     scheduleCycle();

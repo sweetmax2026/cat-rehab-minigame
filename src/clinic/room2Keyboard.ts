@@ -1,25 +1,24 @@
-import type { ClinicRoomContext, ClinicRoomModule } from './roomTypes';
+import type { CatPose, ClinicRoomContext, ClinicRoomModule } from './roomTypes';
+import { getBreedPoseUrl } from './roomTypes';
 
 type Pose = 'keyboard' | 'dangle' | 'peek' | 'belly';
 
-const POSE_SRC: Record<Pose, string> = {
-  keyboard: './cats/poses/white-keyboard.png',
-  dangle: './cats/poses/white-dangle.png',
-  peek: './cats/poses/white-peek.png',
-  belly: './cats/poses/white-belly.png',
-};
-
-const LINES = ['人一旦染上猫，这辈子就完了。', '本人痛定思痛，绝不再吸一口。', '从今往后彻底戒断——'] as const;
+const LINES = [
+  '人一旦染上猫，这辈子就彻底完了。',
+  '本人痛定思痛，从此路过猫咖绝不回头。',
+  '从今往后彻底戒断，绝不再吸一口——',
+] as const;
 const FULL = LINES.join('');
 const TARGET_CHARS = FULL.length;
-const LINE_VOID = '综上，猫实在太软，悔过书作废。';
+const STAGE1_END = LINES[0].length;
+const STAGE2_END = LINES[0].length + LINES[1].length;
 const GIBBERISH = ['哈基米', '喵喵喵'];
 const LIFT_LINES = ['键盘热乎乎的嘛…', '别拎我呀…', '我就踩一下…'];
-const PEEK_FIRST_MS = 1800;
-const PEEK_BACK_MS = 2300;
-const WARN_MS = 750;
-const ERASE_MS = 1200;
-const HOLD_MS = 110;
+const PEEK_MS = 2200;
+const WARN_MS = 800;
+const ERASE_MS = 1300;
+const LID_WAIT_MS = 1500;
+const SOOTHE_MS = 3600;
 const CLIMAX_MS = 450;
 
 const STYLE = `
@@ -69,6 +68,11 @@ const STYLE = `
   background: var(--r2-pink);
 }
 .r2-step { margin-left: 6px; }
+.r2-stage-label {
+  margin-left: 8px;
+  color: #b49a78;
+  font: 600 12px/1 var(--font-hand, 'Kaiti SC', serif);
+}
 .r2-mute-slot {
   position: relative;
   width: 36px;
@@ -118,11 +122,11 @@ const STYLE = `
 .r2-keyboard {
   position: absolute;
   left: 50%;
-  top: 18%;
-  width: min(332px, 88%);
-  height: 124px;
+  top: 16%;
+  width: min(342px, 90%);
+  height: 138px;
   transform: translateX(-50%);
-  padding: 10px 10px 12px;
+  padding: 12px 10px 14px;
   border: 0;
   border-radius: 16px 16px 12px 12px;
   background: linear-gradient(180deg, #f3ead6 0%, #e7d8bc 100%);
@@ -134,26 +138,37 @@ const STYLE = `
 .r2-kb-row {
   display: flex;
   justify-content: center;
-  gap: 4px;
-  margin-bottom: 5px;
+  gap: 5px;
+  margin-bottom: 6px;
   pointer-events: none;
 }
 .r2-kb-row:last-child { margin-bottom: 0; }
 .r2-key {
   flex: 1;
-  max-width: 28px;
-  height: 26px;
-  border-radius: 5px;
+  max-width: 30px;
+  height: 30px;
+  border-radius: 6px;
   background: #f7f0e2;
   border: 1px solid rgba(138, 106, 72, 0.28);
   box-shadow: 0 2px 0 rgba(138, 106, 72, 0.16);
+  pointer-events: auto;
   transition: transform 0.12s ease, background 0.12s ease, box-shadow 0.12s ease;
 }
-.r2-key.is-space { max-width: 92px; flex: 2.4; }
-.r2-key.is-down {
-  transform: translateY(2px);
+.r2-key.is-space { max-width: 96px; flex: 2.4; }
+.r2-key.is-hot {
   background: #f6c3d0;
+  border-color: rgba(231, 132, 154, 0.7);
+  animation: r2Hot 0.72s ease-in-out infinite;
+}
+.r2-key.is-down {
+  transform: translateY(2px) scale(0.96);
+  background: #f3b3c4;
   box-shadow: 0 0 0 rgba(138, 106, 72, 0.16);
+  animation: none;
+}
+@keyframes r2Hot {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-2px); }
 }
 .r2-cat {
   position: absolute;
@@ -175,9 +190,7 @@ const STYLE = `
   -webkit-user-drag: none;
   filter: drop-shadow(0 8px 10px rgba(120, 80, 40, 0.12));
 }
-.r2-cat.is-home img {
-  animation: r2Breathe 2.6s ease-in-out infinite;
-}
+.r2-cat.is-home img { animation: r2Breathe 2.6s ease-in-out infinite; }
 .r2-cat.is-drag {
   cursor: grabbing;
   z-index: 9;
@@ -283,9 +296,9 @@ const STYLE = `
 }
 .r2-box-flap.left { left: 4px; transform: rotate(-18deg); border-radius: 3px; }
 .r2-box-flap.right { right: 4px; transform: rotate(18deg); border-radius: 3px; }
-.r2-box.is-near {
-  transform: scale(1.08);
-}
+.r2-box.is-lid .r2-box-flap.left { transform: rotate(-32deg) translateY(-6px); }
+.r2-box.is-lid .r2-box-flap.right { transform: rotate(32deg) translateY(-6px); }
+.r2-box.is-near { transform: scale(1.08); }
 .r2-box.is-near::after {
   content: '';
   position: absolute;
@@ -294,7 +307,7 @@ const STYLE = `
   border-radius: 12px;
   pointer-events: none;
 }
-.r2-box.is-shake { animation: r2Shake 0.75s ease; }
+.r2-box.is-shake { animation: r2Shake 0.8s ease; }
 .r2-box.is-pop { animation: r2BoxPop 0.38s cubic-bezier(.3,1.6,.5,1); }
 @keyframes r2Shake {
   0%, 100% { transform: translateX(0); }
@@ -317,6 +330,21 @@ const STYLE = `
   transition: left 0.5s ease, right 0.5s ease, top 0.5s ease, bottom 0.5s ease, transform 0.5s ease;
   z-index: 5;
 }
+.r2-lid-tip {
+  position: absolute;
+  right: 8px;
+  bottom: 112px;
+  padding: 4px 8px;
+  border-radius: 10px;
+  background: rgba(255, 252, 243, 0.94);
+  color: #8a6a48;
+  font: 700 11px/1.3 var(--font-hand, 'Kaiti SC', serif);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 8;
+  white-space: nowrap;
+}
+.r2-lid-tip.is-show { opacity: 1; }
 .r2-guide {
   position: absolute;
   inset: 0;
@@ -346,10 +374,7 @@ const STYLE = `
   visibility: hidden;
   animation: r2Hand 1.4s ease-in-out infinite;
 }
-.r2-hand.is-show {
-  opacity: 1;
-  visibility: visible;
-}
+.r2-hand.is-show { opacity: 1; visibility: visible; }
 .r2-hand-tip {
   position: absolute;
   left: 50%;
@@ -409,9 +434,7 @@ const STYLE = `
   background: rgba(201, 59, 43, 0.04);
   box-shadow: inset 0 0 0 1px rgba(201, 59, 43, 0.25);
 }
-.r2-stamp.is-show {
-  animation: r2Stamp 0.42s cubic-bezier(.2,1.4,.4,1) forwards;
-}
+.r2-stamp.is-show { animation: r2Stamp 0.42s cubic-bezier(.2,1.4,.4,1) forwards; }
 @keyframes r2Stamp {
   to { opacity: 0.92; transform: rotate(-14deg) scale(1); }
 }
@@ -435,7 +458,6 @@ const STYLE = `
   border-radius: 99px;
   background: rgba(231, 132, 154, 0.18);
   overflow: hidden;
-  transition: opacity 0.35s;
 }
 .r2-bar > i {
   display: block;
@@ -478,16 +500,15 @@ function clamp(v: number, a: number, b: number): number {
   return Math.min(b, Math.max(a, v));
 }
 
-function preloadPoses(): void {
-  (Object.values(POSE_SRC) as string[]).forEach((src) => {
+function mountRoom2(ctx: ClinicRoomContext): () => void {
+  const poseUrl = (p: CatPose): string => (ctx.poseUrl ? ctx.poseUrl(p) : getBreedPoseUrl(ctx.catBreed ?? 'white', p));
+  const catName = ctx.catName ?? '糯米';
+  const LINE_VOID = `综上，${catName}实在太软，悔过书当场作废。`;
+  (['keyboard', 'dangle', 'peek', 'belly'] as Pose[]).forEach((p) => {
     const img = new Image();
-    img.src = src;
+    img.src = poseUrl(p);
     void img.decode?.().catch(() => undefined);
   });
-}
-
-function mountRoom2(ctx: ClinicRoomContext): () => void {
-  preloadPoses();
 
   const timers = new Set<number>();
   const intervals = new Set<number>();
@@ -517,34 +538,36 @@ function mountRoom2(ctx: ClinicRoomContext): () => void {
   };
 
   let pose: Pose = 'peek';
+  let stage: 1 | 2 | 3 = 1;
   let boxCount = 0;
   let typedChars = 0;
+  let combo = 0;
   let dragging = false;
   let done = false;
   let finishing = false;
   let catOnKeyboard = false;
-  let warning = false;
+  let boxLidOpen = false;
   let alive = true;
   let raidToken = 0;
   let eraseId = 0;
-  let holdId = 0;
   let bubbleId = 0;
   let keyResetId = 0;
   let raf = 0;
   let grabDX = 0;
   let grabDY = 0;
   let lastX = 0;
-  let vx = 0;
   let pointerId: number | null = null;
-  let kbPointer: number | null = null;
   let guideShown = false;
-  let firstPeek = true;
+  let occupySide: 'center' | 'left' | 'right' = 'center';
+  let hotIdx: number[] = [];
 
   const report = (): void => {
     ctx.setRoomState({
       room: 'room2',
+      stage,
       pose,
       catOnKeyboard,
+      boxLidOpen,
       boxCount,
       typedChars,
       targetChars: TARGET_CHARS,
@@ -555,30 +578,30 @@ function mountRoom2(ctx: ClinicRoomContext): () => void {
   const style = document.createElement('style');
   style.className = 'r2-style';
   style.textContent = STYLE;
-
   const root = document.createElement('div');
   root.className = 'r2-root';
   root.innerHTML = `
     <header class="r2-top">
-      <div class="r2-progress" aria-label="进度 2/3 写检讨">
+      <div class="r2-progress" aria-label="进度 2/3 悔过室">
         <span class="r2-dot is-on"></span>
         <span class="r2-dot is-on"></span>
         <span class="r2-dot"></span>
-        <span class="r2-step">2/3 写检讨</span>
+        <span class="r2-step">2/3 悔过室</span>
+        <span class="r2-stage-label">第 1/3 段</span>
       </div>
       <div class="r2-mute-slot"></div>
     </header>
     <section class="r2-paper">
-      <p class="r2-paper-title">戒猫检讨书</p>
+      <p class="r2-paper-title">悔过书</p>
       <p class="r2-line" data-line="0"></p>
       <p class="r2-line" data-line="1"></p>
       <p class="r2-line" data-line="2"></p>
       <p class="r2-gib"></p>
     </section>
     <section class="r2-stage">
-      <button type="button" class="r2-keyboard" data-testid="r2-keyboard" aria-label="敲键盘写检讨"></button>
+      <button type="button" class="r2-keyboard" data-testid="r2-keyboard" aria-label="敲键盘写悔过书"></button>
       <div class="r2-cat is-peek" data-testid="r2-cat">
-        <img alt="躲在纸箱里探头的白猫" draggable="false" src="./cats/poses/white-peek.png" />
+        <img alt="${catName}躲在纸箱里探头" draggable="false" src="${poseUrl('peek')}" />
       </div>
       <div class="r2-bubble"></div>
       <div class="r2-box" data-testid="r2-box">
@@ -587,6 +610,7 @@ function mountRoom2(ctx: ClinicRoomContext): () => void {
         <div class="r2-box-back"></div>
         <div class="r2-box-front"></div>
       </div>
+      <div class="r2-lid-tip">点一下纸箱盖安抚</div>
       <svg class="r2-guide" viewBox="0 0 390 470" preserveAspectRatio="none" aria-hidden="true">
         <path d="M318 352 C 292 268, 250 210, 198 168" />
       </svg>
@@ -597,7 +621,7 @@ function mountRoom2(ctx: ClinicRoomContext): () => void {
     </section>
     <footer class="r2-bottom">
       <div class="r2-work">
-        <p class="r2-hint">点键盘写检讨（0/${TARGET_CHARS}）</p>
+        <p class="r2-hint">点亮粉键写悔过（0/${TARGET_CHARS}）</p>
         <div class="r2-bar"><i></i></div>
       </div>
       <div class="r2-done">
@@ -617,9 +641,8 @@ function mountRoom2(ctx: ClinicRoomContext): () => void {
   ctx.root.style.flex = '1';
   ctx.root.append(style, root);
 
-  const muteSlot = root.querySelector('.r2-mute-slot') as HTMLElement;
-  const muteCleanup = ctx.mountMuteBtn(muteSlot);
-  const stage = root.querySelector('.r2-stage') as HTMLElement;
+  const muteCleanup = ctx.mountMuteBtn(root.querySelector('.r2-mute-slot') as HTMLElement);
+  const stageEl = root.querySelector('.r2-stage') as HTMLElement;
   const keyboard = root.querySelector('.r2-keyboard') as HTMLButtonElement;
   const cat = root.querySelector('.r2-cat') as HTMLElement;
   const catImg = cat.querySelector('img') as HTMLImageElement;
@@ -628,17 +651,26 @@ function mountRoom2(ctx: ClinicRoomContext): () => void {
   const guide = root.querySelector('.r2-guide') as SVGElement;
   const hand = root.querySelector('.r2-hand') as HTMLElement;
   const handTip = root.querySelector('.r2-hand-tip') as HTMLElement;
+  const lidTip = root.querySelector('.r2-lid-tip') as HTMLElement;
   const fx = root.querySelector('.r2-fx') as HTMLElement;
   const stamp = root.querySelector('.r2-stamp') as HTMLElement;
   const hint = root.querySelector('.r2-hint') as HTMLElement;
   const bar = root.querySelector('.r2-bar') as HTMLElement;
   const barFill = bar.querySelector('i') as HTMLElement;
   const gib = root.querySelector('.r2-gib') as HTMLElement;
+  const stageLabel = root.querySelector('.r2-stage-label') as HTMLElement;
   const lines = [0, 1, 2].map((i) => root.querySelector(`[data-line="${i}"]`) as HTMLElement);
   const nextBtn = root.querySelector('.r2-next') as HTMLButtonElement;
 
+  catImg.addEventListener('error', () => {
+    const fallback = `./cats/poses/white-${pose}.png`;
+    if (catImg.src.indexOf(fallback) === -1) catImg.src = fallback;
+  });
+
   const keys: HTMLElement[] = [];
+  const rowStarts: number[] = [];
   [10, 9, 7].forEach((n, ri) => {
+    rowStarts.push(keys.length);
     const row = document.createElement('div');
     row.className = 'r2-kb-row';
     for (let i = 0; i < n; i++) {
@@ -649,10 +681,16 @@ function mountRoom2(ctx: ClinicRoomContext): () => void {
     }
     keyboard.append(row);
   });
+  rowStarts.push(keys.length);
+
+  const refreshStage = (): void => {
+    stage = typedChars < STAGE1_END ? 1 : typedChars < STAGE2_END ? 2 : 3;
+    stageLabel.textContent = `第 ${stage}/3 段`;
+  };
 
   const setPose = (next: Pose): void => {
     pose = next;
-    catImg.src = POSE_SRC[next];
+    catImg.src = poseUrl(next);
     cat.classList.toggle('is-home', next === 'keyboard' && !dragging);
     cat.classList.toggle('is-drag', next === 'dangle');
     cat.classList.toggle('is-peek', next === 'peek');
@@ -662,48 +700,41 @@ function mountRoom2(ctx: ClinicRoomContext): () => void {
   };
 
   const parkCatOnStage = (): void => {
-    if (cat.parentElement !== stage) stage.insertBefore(cat, box);
+    if (cat.parentElement !== stageEl) stageEl.insertBefore(cat, box);
   };
-
   const parkCatInBox = (): void => {
     const front = box.querySelector('.r2-box-front');
     if (front) box.insertBefore(cat, front);
     else box.append(cat);
   };
-
   const placeHome = (): void => {
     parkCatOnStage();
-    cat.style.left = '50%';
+    cat.style.left = occupySide === 'left' ? '32%' : occupySide === 'right' ? '68%' : '50%';
     cat.style.top = '8%';
     cat.style.transform = '';
   };
-
   const placePeek = (): void => {
     parkCatInBox();
     cat.style.left = '50%';
     cat.style.top = '-58px';
     cat.style.transform = 'translate(-50%, 0)';
   };
-
   const placeBelly = (): void => {
     parkCatOnStage();
     cat.style.left = '50%';
     cat.style.top = '16%';
     cat.style.transform = 'translate(-50%, 0)';
   };
-
   const placeBubble = (): void => {
-    const sr = stage.getBoundingClientRect();
+    const sr = stageEl.getBoundingClientRect();
     const cr = cat.getBoundingClientRect();
     bubble.style.left = `${cr.left - sr.left + cr.width / 2}px`;
     bubble.style.top = `${Math.max(4, cr.top - sr.top - 10)}px`;
     bubble.style.transform = '';
   };
-
   const hideBubble = (): void => {
     bubble.classList.remove('is-show');
   };
-
   const showBubble = (text: string, hold = false): void => {
     bubble.textContent = text;
     placeBubble();
@@ -712,15 +743,19 @@ function mountRoom2(ctx: ClinicRoomContext): () => void {
     timers.delete(bubbleId);
     if (!hold) bubbleId = later(() => bubble.classList.remove('is-show'), 1400);
   };
-
   const hideGuide = (): void => {
     guide.classList.remove('is-show');
     hand.classList.remove('is-show');
     handTip.classList.remove('is-show');
   };
-
+  const setLid = (open: boolean): void => {
+    boxLidOpen = open;
+    box.classList.toggle('is-lid', open);
+    lidTip.classList.toggle('is-show', open);
+    report();
+  };
   const layoutGuide = (fromBox: boolean): void => {
-    const sr = stage.getBoundingClientRect();
+    const sr = stageEl.getBoundingClientRect();
     const cr = cat.getBoundingClientRect();
     const br = box.getBoundingClientRect();
     const kr = keyboard.getBoundingClientRect();
@@ -739,12 +774,10 @@ function mountRoom2(ctx: ClinicRoomContext): () => void {
     hand.style.left = `${(x1 + x2) / 2 - sr.left - 8}px`;
     hand.style.top = `${(y1 + y2) / 2 - sr.top - 8}px`;
   };
-
   const showWarnGuide = (): void => {
     layoutGuide(true);
     guide.classList.add('is-show');
   };
-
   const showCatchGuide = (): void => {
     if (guideShown) return;
     guideShown = true;
@@ -753,7 +786,6 @@ function mountRoom2(ctx: ClinicRoomContext): () => void {
     hand.classList.add('is-show');
     handTip.classList.add('is-show');
   };
-
   const spawnFx = (kind: 'star' | 'heart', x: number, y: number, n: number): void => {
     for (let i = 0; i < n; i++) {
       const el = document.createElement('span');
@@ -767,7 +799,25 @@ function mountRoom2(ctx: ClinicRoomContext): () => void {
     }
   };
 
+  const pickHotKeys = (): void => {
+    keys.forEach((k) => {
+      k.classList.remove('is-hot');
+      k.removeAttribute('data-testid');
+    });
+    const row = Math.floor(Math.random() * 3);
+    const start = rowStarts[row] ?? 0;
+    const end = rowStarts[row + 1] ?? keys.length;
+    const span = Math.max(1, end - start - 1);
+    const a = start + Math.floor(Math.random() * span);
+    hotIdx = [a, Math.min(end - 1, a + 1)];
+    hotIdx.forEach((i) => {
+      keys[i]?.classList.add('is-hot');
+      keys[i]?.setAttribute('data-testid', 'r2-hot-key');
+    });
+  };
+
   const renderPaper = (): void => {
+    refreshStage();
     let remain = typedChars;
     LINES.forEach((line, i) => {
       const take = Math.min(remain, line.length);
@@ -775,32 +825,32 @@ function mountRoom2(ctx: ClinicRoomContext): () => void {
       remain -= take;
     });
     barFill.style.width = `${Math.min(100, (typedChars / TARGET_CHARS) * 100)}%`;
-    if (catOnKeyboard) hint.textContent = `快把猫拎回纸箱！（${typedChars}/${TARGET_CHARS}）`;
-    else hint.textContent = `点键盘写检讨（${typedChars}/${TARGET_CHARS}）`;
+    if (catOnKeyboard) hint.textContent = `快把${catName}拎回纸箱！（${typedChars}/${TARGET_CHARS}）`;
+    else if (boxLidOpen) hint.textContent = `点纸箱盖安抚，再继续敲（${typedChars}/${TARGET_CHARS}）`;
+    else hint.textContent = `点亮粉键写悔过（${typedChars}/${TARGET_CHARS}）${combo > 1 ? ` · 连击 ${combo}` : ''}`;
   };
 
-  const pressKeys = (): void => {
-    const n = 1 + Math.floor(Math.random() * 2);
-    const picked = new Set<number>();
-    while (picked.size < n) picked.add(Math.floor(Math.random() * keys.length));
-    picked.forEach((i) => keys[i]?.classList.add('is-down'));
+  const flashKey = (key: HTMLElement | null): void => {
+    const target = key ?? keys[Math.floor(Math.random() * keys.length)] ?? null;
+    if (!target) return;
+    target.classList.add('is-down');
     ctx.audio.click();
     window.clearTimeout(keyResetId);
     timers.delete(keyResetId);
-    keyResetId = later(() => keys.forEach((k) => k.classList.remove('is-down')), 160);
+    keyResetId = later(() => keys.forEach((k) => k.classList.remove('is-down')), 140);
   };
 
   const stopErase = (): void => {
     stopInterval(eraseId);
     eraseId = 0;
   };
-
   const startErase = (): void => {
     stopErase();
     eraseId = every(() => {
       if (!alive || done || dragging || !catOnKeyboard) return;
       if (typedChars > 0) {
         typedChars -= 1;
+        combo = 0;
         renderPaper();
         report();
       }
@@ -812,16 +862,17 @@ function mountRoom2(ctx: ClinicRoomContext): () => void {
     finishing = true;
     raidToken += 1;
     stopErase();
-    stopHold();
+    setLid(false);
     hideGuide();
     hideBubble();
     later(() => finishClimax(), CLIMAX_MS);
   };
 
-  const typeOnce = (): void => {
+  const typeHit = (keyEl: HTMLElement | null): void => {
     if (!alive || done || finishing) return;
-    pressKeys();
+    flashKey(keyEl);
     if (catOnKeyboard && !dragging) {
+      combo = 0;
       const word = GIBBERISH[Math.floor(Math.random() * GIBBERISH.length)] ?? '喵喵喵';
       const prev = gib.textContent?.trim() ?? '';
       gib.textContent = prev ? `${prev} ${word}` : word;
@@ -829,16 +880,14 @@ function mountRoom2(ctx: ClinicRoomContext): () => void {
       return;
     }
     gib.textContent = '';
-    typedChars = Math.min(TARGET_CHARS, typedChars + 2);
+    const idx = keyEl ? keys.indexOf(keyEl) : -1;
+    const hot = idx >= 0 && hotIdx.includes(idx);
+    typedChars = Math.min(TARGET_CHARS, typedChars + (hot ? 2 : 1));
+    combo = hot ? combo + 1 : 0;
+    pickHotKeys();
     renderPaper();
     report();
     maybeFinish();
-  };
-
-  const stopHold = (): void => {
-    stopInterval(holdId);
-    holdId = 0;
-    kbPointer = null;
   };
 
   const catCenter = (): { x: number; y: number } => {
@@ -862,10 +911,11 @@ function mountRoom2(ctx: ClinicRoomContext): () => void {
 
   const occupyKeyboard = (token: number): void => {
     if (!alive || done || finishing || token !== raidToken) return;
-    warning = false;
     hideBubble();
     hideGuide();
+    setLid(false);
     box.classList.remove('is-shake');
+    occupySide = stage === 1 ? 'center' : Math.random() < 0.5 ? 'left' : 'right';
     cat.classList.add('is-hop');
     setPose('keyboard');
     placeHome();
@@ -879,7 +929,6 @@ function mountRoom2(ctx: ClinicRoomContext): () => void {
 
   const startWarning = (token: number): void => {
     if (!alive || done || finishing || token !== raidToken) return;
-    warning = true;
     box.classList.remove('is-shake');
     void box.offsetWidth;
     box.classList.add('is-shake');
@@ -890,13 +939,40 @@ function mountRoom2(ctx: ClinicRoomContext): () => void {
 
   const startPeekWindow = (ms: number): void => {
     const token = ++raidToken;
-    warning = false;
     stopErase();
     hideGuide();
+    setLid(false);
     setPose('peek');
     placePeek();
     renderPaper();
     later(() => startWarning(token), ms);
+  };
+
+  const startLidWindow = (): void => {
+    const token = ++raidToken;
+    stopErase();
+    hideGuide();
+    setPose('peek');
+    placePeek();
+    setLid(true);
+    renderPaper();
+    later(() => {
+      if (!alive || done || finishing || token !== raidToken || !boxLidOpen) return;
+      setLid(false);
+      occupyKeyboard(token);
+    }, LID_WAIT_MS);
+  };
+
+  const sootheLid = (): void => {
+    if (!boxLidOpen || done || finishing) return;
+    const token = ++raidToken;
+    setLid(false);
+    ctx.audio.pop();
+    box.classList.remove('is-pop');
+    void box.offsetWidth;
+    box.classList.add('is-pop');
+    showBubble('乖乖待着别出来');
+    later(() => startWarning(token), SOOTHE_MS);
   };
 
   const finishClimax = (): void => {
@@ -904,14 +980,14 @@ function mountRoom2(ctx: ClinicRoomContext): () => void {
     hideBubble();
     hideGuide();
     stopErase();
-    stopHold();
+    setLid(false);
     box.classList.remove('is-shake', 'is-near');
     box.classList.add('is-slide');
     setPose('belly');
     placeBelly();
     catOnKeyboard = false;
     ctx.audio.purr();
-    const sr = stage.getBoundingClientRect();
+    const sr = stageEl.getBoundingClientRect();
     const cr = cat.getBoundingClientRect();
     spawnFx('heart', cr.left - sr.left + 36, cr.top - sr.top + 28, 2);
     spawnFx('heart', cr.left - sr.left + cr.width - 36, cr.top - sr.top + 28, 2);
@@ -930,7 +1006,7 @@ function mountRoom2(ctx: ClinicRoomContext): () => void {
     report();
     ctx.onComplete({
       summary: `押进箱子 ${boxCount} 次 · 猫饼压境`,
-      verdict: '刚敲完三行悔过书，它连箱带猫滚回键盘，悔过书当场报废。',
+      verdict: `刚敲完三行悔过书，${catName}连箱带猫滚回键盘，悔过书当场报废。`,
       metrics: { boxCount, typedChars },
     });
   };
@@ -944,11 +1020,12 @@ function mountRoom2(ctx: ClinicRoomContext): () => void {
     void box.offsetWidth;
     box.classList.add('is-pop');
     ctx.audio.pop();
-    const sr = stage.getBoundingClientRect();
+    const sr = stageEl.getBoundingClientRect();
     const br = box.getBoundingClientRect();
     spawnFx('star', br.left - sr.left + br.width / 2, br.top - sr.top - 8, 2);
-    firstPeek = false;
-    startPeekWindow(PEEK_BACK_MS);
+    refreshStage();
+    if (stage >= 2) startLidWindow();
+    else startPeekWindow(PEEK_MS);
   };
 
   const returnToKeyboard = (): void => {
@@ -990,7 +1067,6 @@ function mountRoom2(ctx: ClinicRoomContext): () => void {
     grabDX = e.clientX - (cr.left + cr.width / 2);
     grabDY = e.clientY - (cr.top + cr.height * 0.42);
     lastX = e.clientX;
-    vx = 0;
     setPose('dangle');
     ctx.audio.softMeow();
     showBubble(LIFT_LINES[Math.floor(Math.random() * LIFT_LINES.length)] ?? LIFT_LINES[0]);
@@ -1000,14 +1076,11 @@ function mountRoom2(ctx: ClinicRoomContext): () => void {
 
   const onPointerMove = (e: PointerEvent): void => {
     if (!dragging || !alive) return;
-    const sr = stage.getBoundingClientRect();
-    const x = e.clientX - sr.left - grabDX;
-    const y = e.clientY - sr.top - grabDY;
-    vx = e.clientX - lastX;
+    const sr = stageEl.getBoundingClientRect();
+    cat.style.left = `${e.clientX - sr.left - grabDX}px`;
+    cat.style.top = `${e.clientY - sr.top - grabDY}px`;
+    const rot = clamp((e.clientX - lastX) * 0.5, -14, 14);
     lastX = e.clientX;
-    const rot = clamp(vx * 0.5, -14, 14);
-    cat.style.left = `${x}px`;
-    cat.style.top = `${y}px`;
     cat.style.transform = `translate(-50%, -58%) rotate(${rot}deg)`;
     if (bubble.classList.contains('is-show')) placeBubble();
     box.classList.toggle('is-near', nearBox(120));
@@ -1030,21 +1103,15 @@ function mountRoom2(ctx: ClinicRoomContext): () => void {
   const onKbDown = (e: PointerEvent): void => {
     if (!alive || done || finishing) return;
     e.preventDefault();
-    kbPointer = e.pointerId;
-    keyboard.setPointerCapture(e.pointerId);
-    typeOnce();
-    stopInterval(holdId);
-    holdId = every(() => typeOnce(), HOLD_MS);
+    const keyEl = (e.target as HTMLElement | null)?.closest?.('.r2-key') as HTMLElement | null;
+    typeHit(keyEl);
   };
 
-  const onKbUp = (e: PointerEvent): void => {
-    if (kbPointer !== null && e.pointerId !== kbPointer) return;
-    try {
-      keyboard.releasePointerCapture(e.pointerId);
-    } catch {
-      /* already released */
-    }
-    stopHold();
+  const onBoxDown = (e: PointerEvent): void => {
+    if (!alive || done || finishing || !boxLidOpen) return;
+    e.preventDefault();
+    e.stopPropagation();
+    sootheLid();
   };
 
   const onNext = (): void => {
@@ -1057,14 +1124,14 @@ function mountRoom2(ctx: ClinicRoomContext): () => void {
   cat.addEventListener('pointerup', onPointerUp);
   cat.addEventListener('pointercancel', onPointerUp);
   keyboard.addEventListener('pointerdown', onKbDown);
-  keyboard.addEventListener('pointerup', onKbUp);
-  keyboard.addEventListener('pointercancel', onKbUp);
+  box.addEventListener('pointerdown', onBoxDown);
   nextBtn.addEventListener('click', onNext);
 
+  pickHotKeys();
   placePeek();
   setPose('peek');
   renderPaper();
-  startPeekWindow(firstPeek ? PEEK_FIRST_MS : PEEK_BACK_MS);
+  startPeekWindow(PEEK_MS);
   raf = requestAnimationFrame(() => {
     raf = 0;
     if (alive) layoutGuide(true);
@@ -1082,8 +1149,7 @@ function mountRoom2(ctx: ClinicRoomContext): () => void {
     cat.removeEventListener('pointerup', onPointerUp);
     cat.removeEventListener('pointercancel', onPointerUp);
     keyboard.removeEventListener('pointerdown', onKbDown);
-    keyboard.removeEventListener('pointerup', onKbUp);
-    keyboard.removeEventListener('pointercancel', onKbUp);
+    box.removeEventListener('pointerdown', onBoxDown);
     nextBtn.removeEventListener('click', onNext);
     muteCleanup();
     style.remove();
@@ -1097,7 +1163,7 @@ function mountRoom2(ctx: ClinicRoomContext): () => void {
 
 export const room2Keyboard: ClinicRoomModule = {
   id: 'room2',
-  title: '把小猫推下键盘',
+  title: '14:00 悔过专注室',
   mount(ctx) {
     return mountRoom2(ctx);
   },
