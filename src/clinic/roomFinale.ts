@@ -391,6 +391,7 @@ export const roomFinale: ClinicRoomModule = {
     let flipTimer = 0;
     let settleTimer = 0;
     let signDataUrl = '';
+    let nextClicked = false;
 
     const report = (): void => {
       ctx.setRoomState({
@@ -542,6 +543,9 @@ export const roomFinale: ClinicRoomModule = {
     signBtn.addEventListener('click', () => finishChoice('sign'));
     refuseBtn.addEventListener('click', () => finishChoice('refuse'));
     nextBtn.addEventListener('click', () => {
+      if (nextClicked) return;
+      nextClicked = true;
+      nextBtn.disabled = true;
       ctx.audio.click();
       ctx.onNext();
     });

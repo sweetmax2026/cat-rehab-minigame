@@ -75,6 +75,7 @@ export class AudioEngine {
   private purrFadeTimer = 0;
   private purrStopTimer = 0;
   private synthPurrStop: ((fadeSec: number) => void) | null = null;
+  private purrSession = 0;
   private lastMeow: SampleKey | null = null;
   private playingUntil: Partial<Record<SampleKey, number>> = {};
 
@@ -369,6 +370,7 @@ export class AudioEngine {
     window.clearInterval(this.purrStopTimer);
     this.purrStopTimer = 0;
 
+    const session = ++this.purrSession;
     const key: SampleKey = warm ? 'purrKitten' : 'purrSoft';
     const el = this.htmlPool[key] ?? this.htmlPool.purrSoft ?? this.htmlPool.purrKitten;
     if (el) {
@@ -380,6 +382,7 @@ export class AudioEngine {
       const p = el.play();
       if (p && typeof p.catch === 'function') {
         p.catch(() => {
+          if (session !== this.purrSession || this._muted) return;
           // 极端环境回退柔和合成呼噜
           this.activePurrEl = null;
           this.startSynthPurrLoop();
@@ -388,6 +391,7 @@ export class AudioEngine {
       // 180ms 平滑淡入到目标音量
       const startTs = performance.now();
       this.purrFadeTimer = window.setInterval(() => {
+        if (session !== this.purrSession || this._muted) return;
         if (this.activePurrEl !== el) {
           window.clearInterval(this.purrFadeTimer);
           return;
@@ -448,6 +452,7 @@ export class AudioEngine {
   }
 
   stopPurrLoop(fadeSec = 0.14): void {
+    this.purrSession++;
     window.clearInterval(this.purrFadeTimer);
     this.purrFadeTimer = 0;
     window.clearInterval(this.purrStopTimer);

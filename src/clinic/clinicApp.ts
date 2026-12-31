@@ -591,7 +591,11 @@ export class ClinicApp {
 
   private phase: ClinicPhase = 'title';
   private selectedBreed: CatBreed = 'white';
+  private vipBreed: CatBreed = 'white';
   private storyIdx = -1;
+  private reportEnteredAt = 0;
+  private replayArmedAt = 0;
+  private storyNextAt = 0;
   private roomState: Record<string, unknown> = {};
   private roomResults: ClinicRoomResults = {};
   private transTo: ClinicRoomId | null = null;
@@ -607,6 +611,7 @@ export class ClinicApp {
 
   constructor(root: HTMLElement) {
     this.selectedBreed = resolveInitialBreed();
+    this.vipBreed = this.selectedBreed;
     this.buildDom(root);
     this.audio = new AudioEngine();
     this.juice = new JuiceEngine({
@@ -661,6 +666,9 @@ export class ClinicApp {
       },
       get selectedCat() {
         return self.selectedBreed;
+      },
+      get vipCat() {
+        return self.vipBreed;
       },
       get catName() {
         return self.catNick;
@@ -881,6 +889,9 @@ export class ClinicApp {
       this.enterRoom('room1', false);
     });
     this.q('.st-next').addEventListener('click', () => {
+      const now = performance.now();
+      if (now - this.storyNextAt < 220) return;
+      this.storyNextAt = now;
       this.audio.unlock();
       this.audio.paperFlip();
       if (i < 1) this.showStory(1);
@@ -1004,9 +1015,10 @@ export class ClinicApp {
     );
     this.setGlobalMute(false);
     let fired = false;
-    const go = () => {
+    const skipHandler = () => {
       if (fired) return;
       fired = true;
+      this.view.removeEventListener('click', skipHandler);
       if (token !== this.roomToken || this.phase !== 'transition' || this.transTo !== id) return;
       this.phase = id;
       this.transTo = null;
@@ -1014,8 +1026,11 @@ export class ClinicApp {
       this.view.innerHTML = '';
       this.mountRoom(id);
     };
-    this.view.addEventListener('click', go, { once: true });
-    this.later(go, TRANS_MS);
+    this.view.addEventListener('click', skipHandler);
+    this.later(() => {
+      this.view.removeEventListener('click', skipHandler);
+      skipHandler();
+    }, TRANS_MS);
   }
 
   private mountRoom(id: ClinicRoomId): void {
@@ -1062,6 +1077,8 @@ export class ClinicApp {
   private showReport(): void {
     this.reset();
     this.phase = 'report';
+    this.reportEnteredAt = performance.now();
+    this.replayArmedAt = 0;
     const d = BREED_DEFAULTS[this.selectedBreed];
     const rows = buildReportRows(this.roomResults);
     const li = (r: (typeof rows)[number]) => `
@@ -1095,14 +1112,35 @@ export class ClinicApp {
       this.juice.addTrauma(0.25);
     }, 160);
     this.q('.rp-free').addEventListener('click', () => {
+      if (performance.now() - this.reportEnteredAt < 600) return;
       this.audio.unlock();
       this.audio.paperFlip();
       this.showFreeplay();
     });
     this.q('[data-testid=clinic-replay]').addEventListener('click', () => {
+      const now = performance.now();
+      if (now - this.reportEnteredAt < 800) return;
+      const replayBtn = this.q<HTMLButtonElement>('[data-testid=clinic-replay]');
+      const hasResults = Object.keys(this.roomResults).length > 0;
+      if (hasResults) {
+        if (!this.replayArmedAt) {
+          this.replayArmedAt = now;
+          replayBtn.textContent = '确认重来？';
+          replayBtn.classList.add('is-replay-armed');
+          this.later(() => {
+            if (this.phase !== 'report' || !this.replayArmedAt) return;
+            this.replayArmedAt = 0;
+            replayBtn.textContent = '换只猫再戒一次';
+            replayBtn.classList.remove('is-replay-armed');
+          }, 3500);
+          return;
+        }
+        if (now - this.replayArmedAt < 350) return;
+      }
       this.audio.unlock();
       this.audio.paperFlip();
       this.roomResults = {};
+      this.replayArmedAt = 0;
       this.showStory(0);
     });
     const save = this.q<HTMLButtonElement>('[data-testid=clinic-save]');
@@ -1132,20 +1170,24 @@ export class ClinicApp {
   private showFreeplay(): void {
     this.reset();
     this.phase = 'freeplay';
+    this.vipBreed = this.selectedBreed;
     this.openView('v-vip', '');
     this.setGlobalMute(false);
-    preloadBreed(this.selectedBreed);
+    preloadBreed(this.vipBreed);
     this.vip = new VipRoom({
       audio: this.audio,
       juice: this.juice,
       host: this.view,
-      breed: this.selectedBreed,
+      breed: this.vipBreed,
       onBack: () => {
         this.audio.unlock();
         this.audio.paperFlip();
         this.showReport();
       },
-      onPickBreed: (b) => this.selectBreed(b),
+      onPickBreed: (b) => {
+        this.vipBreed = b;
+        preloadBreed(b);
+      },
       mountMute: (host) => this.mountMuteBtn(host, 'clinic-mute'),
     });
   }

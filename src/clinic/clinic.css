@@ -912,6 +912,7 @@
 .rp-paper:disabled {
   opacity: 0.5;
 }
+.rp-paper.is-replay-armed { border-color: #c93b2b; background: #fff1ea; color: #c93b2b; }
 
 /* =====================================================================
    猫咖 VIP 撸猫包间
