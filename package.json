@@ -1,0 +1,16 @@
+{
+  "name": "cat-rehab-minigame",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "戒猫瘾基地 · 15秒戒断挑战（竖屏 Web 微游戏合集）",
+  "scripts": {
+    "dev": "vite --host",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host"
+  },
+  "devDependencies": {
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5"
+  }
+}
