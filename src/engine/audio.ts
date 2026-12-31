@@ -73,6 +73,7 @@ export class AudioEngine {
   // 当前播放中的呼噜控制
   private activePurrEl: HTMLAudioElement | null = null;
   private purrFadeTimer = 0;
+  private purrStopTimer = 0;
   private synthPurrStop: ((fadeSec: number) => void) | null = null;
   private lastMeow: SampleKey | null = null;
   private playingUntil: Partial<Record<SampleKey, number>> = {};
@@ -94,9 +95,7 @@ export class AudioEngine {
       el.preload = 'auto';
       el.setAttribute('playsinline', '');
       el.setAttribute('webkit-playsinline', '');
-      if (key === 'purrSoft' || key === 'purrKitten') {
-        el.loop = true;
-      }
+      el.loop = false;
       this.htmlPool[key] = el;
     });
   }
@@ -232,8 +231,11 @@ export class AudioEngine {
     if (this._muted || this._volume <= 0) return false;
     const el = this.htmlPool[key];
     if (!el) return false;
+    // 正在循环的呼噜元素不抢播，避免一次性音效把 loop 关掉串台
+    if (el === this.activePurrEl && el.loop && !el.paused) return false;
     try {
       this.playingUntil[key] = performance.now() + 1200;
+      el.loop = false;
       el.muted = false;
       el.volume = Math.min(1, Math.max(0, vol * this._volume));
       el.playbackRate = rate;
@@ -364,6 +366,8 @@ export class AudioEngine {
     if (this.activePurrEl && !this.activePurrEl.paused) return;
     window.clearInterval(this.purrFadeTimer);
     this.purrFadeTimer = 0;
+    window.clearInterval(this.purrStopTimer);
+    this.purrStopTimer = 0;
 
     const key: SampleKey = warm ? 'purrKitten' : 'purrSoft';
     const el = this.htmlPool[key] ?? this.htmlPool.purrSoft ?? this.htmlPool.purrKitten;
@@ -446,26 +450,33 @@ export class AudioEngine {
   stopPurrLoop(fadeSec = 0.14): void {
     window.clearInterval(this.purrFadeTimer);
     this.purrFadeTimer = 0;
+    window.clearInterval(this.purrStopTimer);
+    this.purrStopTimer = 0;
+    this.activePurrEl = null;
 
-    if (this.activePurrEl) {
-      const el = this.activePurrEl;
-      this.activePurrEl = null;
-      const startVol = el.volume;
-      const fadeMs = Math.max(60, fadeSec * 1000);
-      const startTs = performance.now();
-      const timer = window.setInterval(() => {
-        const t = Math.min(1, (performance.now() - startTs) / fadeMs);
-        el.volume = Math.max(0, startVol * (1 - t));
-        if (t >= 1) {
-          window.clearInterval(timer);
-          try {
-            el.pause();
-          } catch {
-            /* ignore */
-          }
-        }
-      }, 25);
-    }
+    const els = [this.htmlPool.purrSoft, this.htmlPool.purrKitten].filter((el): el is HTMLAudioElement => !!el);
+    const startVols = els.map((el) => el.volume);
+    const fadeMs = Math.max(60, fadeSec * 1000);
+    const startTs = performance.now();
+    const halt = (el: HTMLAudioElement) => {
+      try {
+        el.pause();
+      } catch {
+        /* ignore */
+      }
+      el.loop = false;
+    };
+    this.purrStopTimer = window.setInterval(() => {
+      const t = Math.min(1, (performance.now() - startTs) / fadeMs);
+      els.forEach((el, i) => {
+        el.volume = Math.max(0, startVols[i] * (1 - t));
+      });
+      if (t >= 1) {
+        window.clearInterval(this.purrStopTimer);
+        this.purrStopTimer = 0;
+        els.forEach(halt);
+      }
+    }, 25);
 
     if (this.synthPurrStop) {
       this.synthPurrStop(fadeSec);

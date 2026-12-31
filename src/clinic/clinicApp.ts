@@ -1,6 +1,6 @@
 /**
  * V4《戒猫瘾基地》总控壳层：
- * 封面 → 开场 3 格绘本（含 6 选 1 认领致瘾源）→ 09:00 隔离课 → 14:00 悔过专注室 → 19:00 晚自习 → 21:00 结业窗口
+ * 封面 → 开场 2 步（6 选 1 认领致瘾源 → 教官课表）→ 09:00 隔离课 → 14:00 悔过专注室 → 19:00 晚自习 → 21:00 结业窗口
  * → 全院总诊断书（可存 PNG）→ 猫咖 VIP 撸猫包间（自由互动）。
  * 4 个房间由独立模块挂载到 roomStage；本文件只负责选猫持久化、串联转场、清理、总诊断书与 VIP 包间。
  */
@@ -29,7 +29,7 @@ export interface ClinicSnapshot {
   phase: ClinicPhase;
   selectedCat: CatBreed;
   catName: string;
-  /** 开场绘本当前格：-1 不在剧情 | 0 | 1 | 2 */
+  /** 开场当前步：-1 不在剧情 | 0 选猫 | 1 教官课表 */
   storyIndex: number;
   muted: boolean;
   /** 当前房间通过 setRoomState 上报的状态；切房间时清空 */
@@ -811,7 +811,7 @@ export class ClinicApp {
         <img src="${this.poseUrl('idle')}" alt="${BREED_DEFAULTS[this.selectedBreed].name}" data-testid="clinic-title-cat-img" draggable="false" />
       </div>
       <h1 class="tt-title" data-testid="clinic-title">戒猫瘾基地</h1>
-      <p class="tt-sub" data-testid="clinic-subtitle">人一旦染上猫，这辈子就完了。<br />你已经被亲友连夜押送到这里。</p>
+      <p class="tt-sub" data-testid="clinic-subtitle"><span>人一旦染上猫，这辈子就完了。</span><span>昨晚你对着手机里的猫傻笑到凌晨三点，亲友连夜把你押送到了这里。</span></p>
       <button type="button" class="cl-btn tt-start" data-testid="clinic-start">办理入院</button>`,
     );
     const cat = this.q('.tt-cat');
@@ -837,24 +837,19 @@ export class ClinicApp {
     });
   }
 
-  // ======================= 开场 3 格绘本 =======================
-  private showStory(i: 0 | 1 | 2): void {
+  // ======================= 开场 2 步 =======================
+  private showStory(i: 0 | 1): void {
     this.reset();
     this.phase = 'story';
     this.storyIdx = i;
-    const dots = `<span class="st-dots" aria-hidden="true">${[0, 1, 2].map((k) => `<i class="${k === i ? 'on' : ''}"></i>`).join('')}</span>`;
+    const dots = `<span class="st-dots" aria-hidden="true">${[0, 1].map((k) => `<i class="${k === i ? 'on' : ''}"></i>`).join('')}</span>`;
     const bar = `
       <div class="st-bar">
-        <span class="st-prog" data-testid="story-progress">${dots}<b>${i + 1} / 3</b></span>
+        <span class="st-prog" data-testid="story-progress">${dots}<b>${i + 1} / 2</b></span>
         <button type="button" class="st-skip" data-testid="story-skip">跳过</button>
       </div>`;
     let body = '';
     if (i === 0) {
-      body = `
-        <div class="st-fig"><img src="${this.poseUrl('idle')}" alt="${BREED_DEFAULTS[this.selectedBreed].name}" draggable="false" /></div>
-        <p class="st-text" data-testid="story-text"><b>人一旦染上猫，这辈子就完了。</b>昨晚你又对着手机里 847 张猫图傻笑到凌晨三点——亲友连夜把你押进了「戒猫瘾基地」。</p>
-        <button type="button" class="cl-btn st-next" data-testid="story-next">下一页</button>`;
-    } else if (i === 1) {
       const d = BREED_DEFAULTS[this.selectedBreed];
       body = `
         <div class="st-head" data-testid="story-text"><h2>入院登记 · 请指认你的致瘾源</h2><p>选一只最让你把持不住的猫，它会陪你走完全部课程</p></div>
@@ -888,14 +883,14 @@ export class ClinicApp {
     this.q('.st-next').addEventListener('click', () => {
       this.audio.unlock();
       this.audio.paperFlip();
-      if (i < 2) this.showStory((i + 1) as 1 | 2);
+      if (i < 1) this.showStory(1);
       else {
         this.audio.stamp();
         this.juice.addTrauma(0.15);
         this.enterRoom('room1', false);
       }
     });
-    if (i === 1) {
+    if (i === 0) {
       this.view.querySelectorAll<HTMLButtonElement>('.st-pick').forEach((btn) =>
         btn.addEventListener('click', () => this.pickInStory(btn.dataset.breed as CatBreed)),
       );
@@ -1108,7 +1103,7 @@ export class ClinicApp {
       this.audio.unlock();
       this.audio.paperFlip();
       this.roomResults = {};
-      this.showStory(1);
+      this.showStory(0);
     });
     const save = this.q<HTMLButtonElement>('[data-testid=clinic-save]');
     save.addEventListener('click', () => void this.saveCard(save));
